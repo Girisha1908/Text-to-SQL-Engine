@@ -1,3 +1,4 @@
 -r backend/requirements.txt
 uvicorn[standard]>=0.30
 pytest>=8.2
+mcp>=1.2,<2

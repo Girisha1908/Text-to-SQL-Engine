@@ -315,7 +315,9 @@ ask-your-data/
 │   │       ├── executor.py   read-only transaction, timeout, row cap
 │   │       ├── schemas.py    Pydantic models (API + LLM outputs)
 │   │       └── config.py     settings from env
-│   ├── tests/test_ask.py
+│   ├── mcp_server.py         Databox MCP server: tools, resource, prompt
+│   ├── app/databox.py        root-cause tools: compare periods, top movers, anomalies
+│   ├── tests/                test_ask.py, test_mcp_server.py, test_databox.py
 │   └── requirements.txt
 ├── frontend/                 React UI (src/pages/Ask.tsx)
 ├── scripts/
@@ -361,6 +363,39 @@ python scripts/eval_ask.py --provider groq   # same, with an LLM (needs GROQ_API
 ```
 
 Set `ASK_TEST_DATABASE_URL` to also run the Postgres integration test (it reseeds that database).
+
+### Use as an MCP server (Databox)
+
+[`backend/mcp_server.py`](backend/mcp_server.py) is **Databox**, an MCP server (stdio transport) that lets AI
+assistants answer both *what* and *why* questions about the data:
+
+| Kind | Name | Job |
+|---|---|---|
+| Tool | `ask_database(question, clarifications)` | The Text-to-SQL engine, with its clarification step |
+| Tool | `describe_schema()` | Tables and columns |
+| Tool | `compare_periods(metric, period_a, period_b)` | Size a change (revenue, orders, aov, buyers, cancellation rate); warns on unfair periods |
+| Tool | `top_movers(dimension, period_a, period_b)` | What drove it, by category / product / customer / state, with share of the total change |
+| Tool | `find_anomalies(period)` | Unusual days or weeks (z-score) |
+| Resource | `glossary://terms` | The ambiguous terms the engine already knows |
+| Prompt | `investigate_change` | Checklist for a "why did this change?" investigation |
+
+The root-cause tools live in [`backend/app/databox.py`](backend/app/databox.py). The AI never writes their SQL:
+metrics and dimensions are fixed lists, dates come from the engine's period parser, and every query goes through the
+same SQL guard and read-only executor. Vague words the glossary doesn't know ("loyal", "profitable") are clarified by
+the assistant itself: the tool description tells it to ask the user before calling.
+
+Register it with Claude Code (run from the repo root, after the setup above; use absolute paths):
+
+```bash
+claude mcp add databox -- C:\path\to\ask-your-data\.venv\Scripts\python.exe C:\path\to\ask-your-data\backend\mcp_server.py
+```
+
+Then start a new session and try:
+
+- *"Show me last month's best customer."*: it asks which meaning of "best" you want, then answers.
+- *"Who is our most loyal customer?"*: the assistant asks what "loyal" means before querying.
+- *"Why did revenue jump in September compared to August?"*: it chains the tools and finds that one
+  customer's order on 2026-09-18 explains about 76% of the +69% jump.
 
 ## Deployment
 
