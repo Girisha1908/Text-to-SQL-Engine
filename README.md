@@ -80,52 +80,6 @@ result matches the gold result.
 
 Full per-question report: [docs/eval-results.md](docs/eval-results.md).
 
-## Architecture
-
-```mermaid
-flowchart LR
-    U([Browser]) -->|"/"| W["React + TypeScript UI<br/>(Vite build, Vercel CDN)"]
-    U -->|"POST /api/ask"| A["FastAPI<br/>(Vercel Python function)"]
-
-    subgraph Engine["Clarification engine (backend/app/ask)"]
-        direction TB
-        G["Glossary scan<br/>ambiguous terms + governed defaults"] --> D{Ambiguous?}
-        D -->|yes| C["Return options<br/>needs_clarification"]
-        D -->|no / clarified| P["SQL generator<br/>offline planner or LLM"]
-        P --> S["SQL guard<br/>single SELECT only"]
-        S --> X["Executor<br/>READ ONLY txn · 5 s timeout · row cap"]
-    end
-
-    A --> G
-    X --> DB[("PostgreSQL<br/>Neon · schema ask_demo")]
-    P -. optional .-> L["Groq / Gemini<br/>free tier, JSON output"]
-```
-
-### Request flow
-
-```mermaid
-sequenceDiagram
-    actor User
-    participant UI as React UI
-    participant API as POST /api/ask
-    participant DB as PostgreSQL
-
-    User->>UI: "Show me last month's best customer."
-    UI->>API: { question }
-    Note over API: glossary finds "best customer"<br/>no SQL is generated yet
-    API-->>UI: needs_clarification + 3 options
-    User->>UI: picks "Most orders"
-    UI->>API: { question, clarifications: [best_customer = orders] }
-    Note over API: build SQL → guard → read-only transaction
-    API->>DB: SELECT customer_id, COUNT(*) ... LIMIT 1
-    DB-->>API: C-MANY, 14
-    API-->>UI: answered: rows + SQL + assumptions
-    UI-->>User: "C-MANY — orders 14"<br/>+ "How I read your question"
-```
-
-The API is **stateless**: the second request simply repeats the question with the chosen options, so there is
-no session store and nothing to expire.
-
 ## How the clarification engine works
 
 ### 1. A business glossary (the semantic layer)
