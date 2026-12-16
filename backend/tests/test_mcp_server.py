@@ -56,7 +56,7 @@ def test_sending_the_choice_answers(executor):
 
 def test_write_attempt_is_rejected(monkeypatch):
     ex = FakeExecutor()
-    llm = FakeLLM([json.dumps({"ambiguities": []}), json.dumps({"sql": "DELETE FROM orders"})])
+    llm = FakeLLM([json.dumps({"sql": "DELETE FROM orders"})])
     monkeypatch.setattr(mcp_server, "get_engine", lambda: AskEngine(ex, AS_OF, llm))
     resp = mcp_server.ask_database("Delete all orders placed last month")
     assert resp["status"] == "rejected"
@@ -67,22 +67,9 @@ def test_describe_schema_lists_tables():
     assert "orders(" in mcp_server.describe_schema()
 
 
-def test_databox_tools_resource_and_prompt_are_registered():
+def test_tools_and_resource_are_registered():
     import asyncio
 
     tools = {t.name for t in asyncio.run(mcp_server.mcp.list_tools())}
-    assert tools == {"ask_database", "describe_schema", "compare_periods", "top_movers", "find_anomalies"}
+    assert tools == {"ask_database", "describe_schema"}
     assert "best_customer" in mcp_server.glossary_terms()
-    assert "compare_periods" in mcp_server.investigate_change("Why did revenue jump?")
-
-
-def test_databox_tool_uses_the_injected_executor(monkeypatch):
-    class TwoValues(FakeExecutor):
-        def run(self, sql):
-            self.sql.append(check_sql(sql))
-            return QueryResult(columns=["a", "b"], rows=[[100, 150]], truncated=False)
-
-    ex = TwoValues()
-    monkeypatch.setattr(mcp_server, "get_data", lambda: (ex, AS_OF))
-    resp = mcp_server.compare_periods("orders", "August 2026", "September 2026")
-    assert resp["pct_change"] == 50.0 and len(ex.sql) == 1

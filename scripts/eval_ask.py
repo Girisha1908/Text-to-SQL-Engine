@@ -79,7 +79,7 @@ def run_engine(engine: AskEngine, case: dict) -> tuple[AskResponse, list[str], l
                 unexpected.append(c.term)
                 option_id = c.options[0].id
             opt = next((o for o in c.options if o.id == option_id), c.options[0])
-            clar.append(ResolvedTerm(term=c.term, option_id=opt.id, definition=opt.definition))
+            clar.append(ResolvedTerm(term=c.term, option_id=opt.id))
         resp = engine.ask(AskRequest(question=case["question"], mode="engine", clarifications=clar))
     return resp, asked, unexpected
 

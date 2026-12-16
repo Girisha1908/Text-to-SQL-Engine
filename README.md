@@ -12,8 +12,6 @@
 
 **▶ Try it: <https://ask-your-data-sigma.vercel.app/>** — click *"Show me last month's best customer."*
 
-[![Ask Your Data demo: one question, three right answers, the app asks which one you mean](docs/media/demo.gif)](https://ask-your-data-sigma.vercel.app/)
-
 ---
 
 ## The problem
@@ -117,8 +115,6 @@ and listed in the answer under *"How I read your question"*:
 | **Offline planner** (default) | Always available, no network, ₹0 | Intent + period parsing → SQL templates |
 | **LLM** (optional) | `ASK_LLM_PROVIDER=groq` or `gemini` | Schema + metric rules + the user's chosen definitions in the prompt; JSON output validated by **Pydantic**, one automatic repair retry |
 
-In LLM mode the model can also flag ambiguities the glossary doesn't know about; they are shown to the user
-the same way.
 
 ### 4. Safety
 
@@ -247,7 +243,7 @@ turns clarification off (the baseline), and `GET /api/health` is a database-free
 | SQL generation | Rule-based planner · **Groq / Gemini** free tier (optional) | Works offline at ₹0; LLM for open-ended questions |
 | Frontend | **React**, TypeScript, Tailwind CSS, Vite | Clarification tiles, results table, assumptions, SQL disclosure |
 | Hosting | **Vercel** (Services: static site + Python function) | One project, one domain, no server to manage |
-| Tests | **pytest** (88 unit + 1 Postgres integration) | Guard, periods, glossary, planner, engine, LLM clients (mocked), API |
+| Tests | **pytest** (unit tests + 1 Postgres integration) | Guard, periods, glossary, planner, engine, LLM clients (mocked), API |
 
 **Cost: ₹0** — free tiers only; no paid API is required.
 
@@ -269,9 +265,8 @@ ask-your-data/
 │   │       ├── executor.py   read-only transaction, timeout, row cap
 │   │       ├── schemas.py    Pydantic models (API + LLM outputs)
 │   │       └── config.py     settings from env
-│   ├── mcp_server.py         Databox MCP server: tools, resource, prompt
-│   ├── app/databox.py        root-cause tools: compare periods, top movers, anomalies
-│   ├── tests/                test_ask.py, test_mcp_server.py, test_databox.py
+│   ├── mcp_server.py         MCP server: ask_database, describe_schema, glossary resource
+│   ├── tests/                test_ask.py, test_mcp_server.py
 │   └── requirements.txt
 ├── frontend/                 React UI (src/pages/Ask.tsx)
 ├── scripts/
@@ -279,7 +274,7 @@ ask-your-data/
 │   └── eval_ask.py           with vs without clarification evaluation
 ├── eval/cases.json           30 labelled questions + gold SQL
 ├── sql/schema.sql            demo schema
-├── docs/                     PRD, build plan, design system, eval results
+├── docs/                     design system, eval results
 └── vercel.json               frontend + API services
 ```
 
@@ -318,38 +313,30 @@ python scripts/eval_ask.py --provider groq   # same, with an LLM (needs GROQ_API
 
 Set `ASK_TEST_DATABASE_URL` to also run the Postgres integration test (it reseeds that database).
 
-### Use as an MCP server (Databox)
+### Use as an MCP server
 
-[`backend/mcp_server.py`](backend/mcp_server.py) is **Databox**, an MCP server (stdio transport) that lets AI
-assistants answer both *what* and *why* questions about the data:
+[`backend/mcp_server.py`](backend/mcp_server.py) is an MCP server (stdio transport) that lets AI
+assistants ask the engine questions about the data:
 
 | Kind | Name | Job |
 |---|---|---|
 | Tool | `ask_database(question, clarifications)` | The Text-to-SQL engine, with its clarification step |
 | Tool | `describe_schema()` | Tables and columns |
-| Tool | `compare_periods(metric, period_a, period_b)` | Size a change (revenue, orders, aov, buyers, cancellation rate); warns on unfair periods |
-| Tool | `top_movers(dimension, period_a, period_b)` | What drove it, by category / product / customer / state, with share of the total change |
-| Tool | `find_anomalies(period)` | Unusual days or weeks (z-score) |
 | Resource | `glossary://terms` | The ambiguous terms the engine already knows |
-| Prompt | `investigate_change` | Checklist for a "why did this change?" investigation |
 
-The root-cause tools live in [`backend/app/databox.py`](backend/app/databox.py). The AI never writes their SQL:
-metrics and dimensions are fixed lists, dates come from the engine's period parser, and every query goes through the
-same SQL guard and read-only executor. Vague words the glossary doesn't know ("loyal", "profitable") are clarified by
+Vague words the glossary doesn't know ("loyal", "profitable") are clarified by
 the assistant itself: the tool description tells it to ask the user before calling.
 
 Register it with Claude Code (run from the repo root, after the setup above; use absolute paths):
 
 ```bash
-claude mcp add databox -- C:\path\to\ask-your-data\.venv\Scripts\python.exe C:\path\to\ask-your-data\backend\mcp_server.py
+claude mcp add ask-your-data -- C:\path\to\ask-your-data\.venv\Scripts\python.exe C:\path\to\ask-your-data\backend\mcp_server.py
 ```
 
 Then start a new session and try:
 
 - *"Show me last month's best customer."*: it asks which meaning of "best" you want, then answers.
 - *"Who is our most loyal customer?"*: the assistant asks what "loyal" means before querying.
-- *"Why did revenue jump in September compared to August?"*: it chains the tools and finds that one
-  customer's order on 2026-09-18 explains about 76% of the +69% jump.
 
 ## Deployment
 
@@ -377,8 +364,6 @@ Seed the hosted database once with `DATABASE_URL=<neon url> python scripts/seed_
 
 ## Documentation
 
-- [Product requirements (PRD)](docs/PRD.md) — problem, scope, API contract, design decisions, risks
-- [Build plan](docs/PLAN.md) — phases and tickets
 - [Design system](docs/DESIGN.md) — UI colours, type, components
 - [Evaluation results](docs/eval-results.md) — per-question outcomes
 

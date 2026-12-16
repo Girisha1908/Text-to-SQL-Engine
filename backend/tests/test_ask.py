@@ -214,16 +214,6 @@ class FakeLLM:
         return self.replies.pop(0)
 
 
-def test_llm_can_add_an_ambiguity_the_glossary_missed():
-    extra = {"ambiguities": [{"term": "loyal", "prompt": "Loyal how?", "options": [
-        {"id": "repeat", "label": "Repeat buyers", "definition": "2+ orders"},
-        {"id": "long", "label": "Long-time", "definition": "Customer for 1+ year"}]}]}
-    llm = FakeLLM([json.dumps(extra)])
-    resp = AskEngine(FakeExecutor(), AS_OF, llm).ask(AskRequest(question="How many loyal customers do we have?"))
-    assert resp.status == "needs_clarification"
-    assert resp.clarifications[0].source == "llm"
-
-
 def test_llm_generation_receives_the_users_definition():
     llm = FakeLLM([json.dumps({"sql": "SELECT 1 AS x", "assumptions": []})])
     resp = AskEngine(FakeExecutor(), AS_OF, llm).ask(AskRequest(
@@ -235,7 +225,7 @@ def test_llm_generation_receives_the_users_definition():
 
 
 def test_llm_unsafe_sql_is_rejected():
-    llm = FakeLLM([json.dumps({"ambiguities": []}), json.dumps({"sql": "DROP TABLE orders"})])
+    llm = FakeLLM([json.dumps({"sql": "DROP TABLE orders"})])
     resp = AskEngine(FakeExecutor(), AS_OF, llm).ask(AskRequest(question="How many orders were placed last month?"))
     assert resp.status == "rejected"
 

@@ -17,21 +17,6 @@ const EXAMPLES = [
   'Which payment method brought in the most money last month?',
 ]
 
-const TRY_MORE = [
-  'Top 5 customers by total spend last month',
-  'What was revenue by category last month?',
-  'How many orders were canceled last month?',
-  'Show monthly revenue for 2026.',
-]
-
-const KNOWS = [
-  ['Customers', 'city, state, sign-up date'],
-  ['Orders', 'date, status, value'],
-  ['Order items', 'quantity, price, discount'],
-  ['Products', 'name, category, brand, price'],
-  ['Payments', 'method, installments, amount'],
-]
-
 type Tag = 'your choice' | 'assumed' | 'default'
 
 const human = (s: string) => {
@@ -136,7 +121,7 @@ function ClarificationPanel({
                     type="button"
                     role="radio"
                     aria-checked={on}
-                    onClick={() => onPick({ term: c.term, option_id: o.id, definition: o.definition })}
+                    onClick={() => onPick({ term: c.term, option_id: o.id })}
                     style={{ animationDelay: `${i * 40}ms` }}
                     className={`ask-rise relative min-h-[44px] rounded-2xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 ${
                       on ? 'border-2 border-teal-700 bg-teal-50' : 'border-zinc-200 bg-white hover:border-teal-300'
@@ -199,7 +184,7 @@ function Headline({ res }: { res: AskResponse }) {
   )
 }
 
-function AnswerPanel({ res, ms }: { res: AskResponse; ms: number | null }) {
+function AnswerPanel({ res }: { res: AskResponse }) {
   const assumptions = res.assumptions.map(parseAssumption)
   const guessed = assumptions.filter((a) => a.tag === 'assumed')
   return (
@@ -207,7 +192,7 @@ function AnswerPanel({ res, ms }: { res: AskResponse; ms: number | null }) {
       <div className={`flex flex-wrap items-center justify-between gap-2 ${EYEBROW}`}>
         <span className="flex items-center gap-2">
           <span className="h-1.5 w-1.5 rounded-full bg-teal-700" />
-          Read-only query{ms !== null && <span className={`${MONO} normal-case tracking-normal`}>· {(ms / 1000).toFixed(2)}s</span>}
+          Read-only query
         </span>
         <span>
           {res.row_count} {res.row_count === 1 ? 'row' : 'rows'}
@@ -350,47 +335,6 @@ function EmptyState() {
   )
 }
 
-function Rail({ onTry }: { onTry: (q: string) => void }) {
-  return (
-    <aside className="space-y-4">
-      <section className="rounded-2xl border border-zinc-200 bg-white p-5">
-        <h2 className={EYEBROW}>Questions you can try</h2>
-        <ul className="mt-3 space-y-1">
-          {TRY_MORE.map((q) => (
-            <li key={q}>
-              <button
-                type="button"
-                onClick={() => onTry(q)}
-                className="flex min-h-[40px] w-full items-start gap-2 rounded-lg px-2 py-2 text-left text-sm text-zinc-700 hover:bg-zinc-50 hover:text-zinc-900"
-              >
-                <span className="text-zinc-400">→</span>
-                {q}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
-      <section className="rounded-2xl border border-zinc-200 bg-white p-5">
-        <h2 className={EYEBROW}>What I know about</h2>
-        <ul className="mt-3 space-y-3">
-          {KNOWS.map(([name, fields]) => (
-            <li key={name} className="flex gap-3">
-              <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-teal-700" />
-              <span>
-                <span className="block text-sm font-medium text-zinc-900">{name}</span>
-                <span className="block text-xs text-zinc-500">{fields}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-        <p className="mt-4 border-t border-zinc-100 pt-3 text-xs text-zinc-500">
-          Queries are read-only and limited to 5 seconds.
-        </p>
-      </section>
-    </aside>
-  )
-}
-
 // ---------------------------------------------------------------------------
 
 export default function Ask() {
@@ -399,16 +343,13 @@ export default function Ask() {
   const [res, setRes] = useState<AskResponse | null>(null)
   const [picked, setPicked] = useState<Record<string, ResolvedTerm>>({})
   const [busy, setBusy] = useState(false)
-  const [ms, setMs] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   async function run(q: string, clarifications: ResolvedTerm[] = []) {
     setBusy(true)
     setError(null)
-    const t0 = performance.now()
     try {
       const r = await ask(q, clarify ? 'engine' : 'direct', clarifications)
-      setMs(performance.now() - t0)
       setRes(r)
     } catch (e) {
       setRes(null)
@@ -431,7 +372,7 @@ export default function Ask() {
   return (
     <div className={`${SANS} min-h-[100dvh] bg-stone-50 text-zinc-900 antialiased`}>
       <TopBar />
-      <div className="mx-auto grid max-w-[1200px] gap-10 px-4 py-10 sm:px-6 xl:grid-cols-[minmax(0,880px)_280px] xl:justify-between">
+      <div className="mx-auto max-w-[880px] px-4 py-10 sm:px-6">
         <main className="min-w-0">
           <h1 className="text-[clamp(1.75rem,3vw,2.25rem)] font-semibold tracking-[-0.02em]">Ask your data</h1>
           <p className="mt-1 max-w-[65ch] text-zinc-500">
@@ -497,7 +438,7 @@ export default function Ask() {
                 busy={busy}
               />
             )}
-            {!busy && res?.status === 'answered' && <AnswerPanel res={res} ms={ms} />}
+            {!busy && res?.status === 'answered' && <AnswerPanel res={res} />}
             {!busy && res && failed && (
               <p className="rounded-xl bg-red-50 p-4 text-sm text-red-700">
                 {res.status === 'unsupported'
@@ -507,7 +448,6 @@ export default function Ask() {
             )}
           </div>
         </main>
-        <Rail onTry={(q) => submit(undefined, q)} />
       </div>
     </div>
   )

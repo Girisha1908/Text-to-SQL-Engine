@@ -1,4 +1,4 @@
-const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api'
+const API_BASE = '/api'
 
 export class ApiError extends Error {
   constructor(public status: number, detail?: string) {
@@ -16,13 +16,11 @@ export interface Clarification {
   term: string
   prompt: string
   options: ClarificationOption[]
-  source: 'glossary' | 'llm'
 }
 
 export interface ResolvedTerm {
   term: string
   option_id: string
-  definition?: string
 }
 
 export interface AskResponse {

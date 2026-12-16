@@ -131,19 +131,6 @@ def system_prompt(as_of: date) -> str:
     )
 
 
-def analyze_prompt(question: str, already: list[str]) -> str:
-    return (
-        f"Question: {question}\n\n"
-        f"Ambiguities already detected (do not repeat): {', '.join(already) or 'none'}.\n\n"
-        "List any OTHER ambiguity in this question: a phrase with two or more plausible business meanings "
-        "that would produce materially different query results, and that the company metric definitions "
-        "above do not already settle. Be conservative: most questions are clear, and asking unnecessary "
-        "questions annoys users. For each ambiguity give a snake_case term, a short question to the user, "
-        "and 2-4 options with id, label and a precise definition. "
-        'Return {"ambiguities": []} when the question is clear.'
-    )
-
-
 def generate_prompt(question: str, interpretation: dict[str, str] | None) -> str:
     if interpretation is None:
         guidance = "If any part of the question is ambiguous, choose the most reasonable interpretation."

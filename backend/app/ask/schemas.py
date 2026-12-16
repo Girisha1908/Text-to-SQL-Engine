@@ -17,13 +17,11 @@ class Clarification(BaseModel):
     term: str = Field(min_length=1, max_length=64)
     prompt: str = Field(min_length=1, max_length=300)
     options: list[ClarificationOption] = Field(min_length=2, max_length=6)
-    source: Literal["glossary", "llm"] = "llm"
 
 
 class ResolvedTerm(BaseModel):
     term: str = Field(min_length=1, max_length=64)
     option_id: str = Field(min_length=1, max_length=64)
-    definition: Optional[str] = Field(default=None, max_length=400)  # needed for LLM-proposed terms
 
 
 class AskRequest(BaseModel):
@@ -48,10 +46,6 @@ class AskResponse(BaseModel):
 
 
 # --- LLM structured outputs -------------------------------------------------
-
-
-class LLMAmbiguities(BaseModel):
-    ambiguities: list[Clarification] = Field(default_factory=list)
 
 
 class LLMSql(BaseModel):

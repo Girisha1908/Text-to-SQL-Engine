@@ -25,7 +25,7 @@ class Term:
         return next((o for o in self.options if o.id == option_id), None)
 
     def to_clarification(self) -> Clarification:
-        return Clarification(term=self.id, prompt=self.prompt, options=list(self.options), source="glossary")
+        return Clarification(term=self.id, prompt=self.prompt, options=list(self.options))
 
 
 def _re(p: str) -> re.Pattern:

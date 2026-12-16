@@ -6,11 +6,9 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.ask import glossary, planner
 from app.ask.executor import Executor
-from app.ask.llm import (
-    LLMClient, LLMError, analyze_prompt, generate_prompt, structured, system_prompt,
-)
+from app.ask.llm import LLMClient, LLMError, generate_prompt, structured, system_prompt
 from app.ask.periods import parse_period
-from app.ask.schemas import AskRequest, AskResponse, LLMAmbiguities, LLMSql
+from app.ask.schemas import AskRequest, AskResponse, LLMSql
 from app.ask.sql_guard import UnsafeSQL
 
 
@@ -45,10 +43,6 @@ class AskEngine:
 
         if req.mode == "engine":
             pending = [t.to_clarification() for t in detected if t.id not in chosen]
-            if self.llm and not req.clarifications:
-                already = [t.id for t in detected]
-                extra = structured(self.llm, system_prompt(self.as_of), analyze_prompt(q, already), LLMAmbiguities)
-                pending += [c.model_copy(update={"source": "llm"}) for c in extra.ambiguities if c.term not in already]
             if pending:
                 return AskResponse(status="needs_clarification", clarifications=pending, **base)
 
@@ -61,9 +55,6 @@ class AskEngine:
                                            **base)
                     option_ids[c.term], definitions[c.term] = opt.id, opt.definition
                     assumptions.append(f"{c.term}: {opt.label} — {opt.definition} (your choice)")
-                elif c.definition:
-                    option_ids[c.term], definitions[c.term] = c.option_id, c.definition
-                    assumptions.append(f"{c.term}: {c.definition} (your choice)")
         elif not self.llm:
             # Direct mode, offline: silently apply each ambiguous term's default.
             for t in detected:
