@@ -8,7 +8,7 @@ A run is correct when its result matches the gold SQL's result (see `results_mat
 
 Usage (from the repo root):
   python scripts/eval_ask.py                    # offline planner, no network
-  python scripts/eval_ask.py --provider groq    # needs GROQ_API_KEY
+  python scripts/eval_ask.py --provider gemini  # needs GEMINI_API_KEY
   python scripts/eval_ask.py --reseed           # rebuild ask_demo first
 """
 
@@ -98,7 +98,7 @@ def discriminating(executor: PostgresExecutor, case: dict, gold: QueryResult, as
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--provider", choices=["offline", "groq", "gemini"])
+    ap.add_argument("--provider", choices=["offline", "gemini"])
     ap.add_argument("--reseed", action="store_true")
     args = ap.parse_args()
 
@@ -187,7 +187,7 @@ def write_report(records: list[dict], generator: str, as_of: date) -> None:
         lines += [
             "> **Read this before quoting the numbers.** With the offline generator both arms use the same "
             "rule-based planner, so the difference measures the *clarification policy* (ask vs. guess the "
-            "default), not language understanding. Run with `--provider groq` or `--provider gemini` for the "
+            "default), not language understanding. Run with `--provider gemini` for the "
             "LLM experiment.",
             "",
         ]

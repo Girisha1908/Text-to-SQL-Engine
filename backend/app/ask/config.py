@@ -18,9 +18,8 @@ class AskSettings(BaseSettings):
     ASK_MAX_ROWS: int = 200
     ASK_STATEMENT_TIMEOUT_MS: int = 5000
 
-    ASK_LLM_PROVIDER: Literal["offline", "groq", "gemini"] = "offline"
+    ASK_LLM_PROVIDER: Literal["offline", "gemini"] = "offline"
     ASK_LLM_MODEL: Optional[str] = None
-    GROQ_API_KEY: Optional[str] = None
     GEMINI_API_KEY: Optional[str] = None
 
     @property

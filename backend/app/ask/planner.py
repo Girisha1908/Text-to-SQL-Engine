@@ -166,5 +166,5 @@ def plan(question: str, as_of: date, interpretation: dict[str, str]) -> Plan:
 
     raise Unsupported(
         "The offline engine can't answer this question shape yet. "
-        "Set ASK_LLM_PROVIDER=groq or gemini for open-ended questions."
+        "Set ASK_LLM_PROVIDER=gemini for open-ended questions."
     )

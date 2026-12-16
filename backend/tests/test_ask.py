@@ -18,7 +18,7 @@ from app.main import app
 from app.ask import glossary, planner
 from app.ask.engine import AskEngine
 from app.ask.executor import QueryResult
-from app.ask.llm import GeminiClient, GroqClient, LLMError, structured
+from app.ask.llm import GeminiClient, LLMError, structured
 from app.ask.periods import parse_period
 from app.ask.schemas import AskRequest, LLMSql, ResolvedTerm
 from app.ask.sql_guard import UnsafeSQL, check_sql
@@ -241,28 +241,42 @@ def test_structured_gives_up_after_two_bad_replies():
         structured(FakeLLM(["{}", "{}"]), "sys", "q", LLMSql)
 
 
-def test_groq_and_gemini_request_shapes():
+GEMINI_OK = {"candidates": [{"content": {"parts": [{"text": '{"sql": "SELECT 2"}'}]}}]}
+
+
+def test_gemini_request_shape():
     seen = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
-        if "groq" in request.url.host:
-            seen["groq"] = (request.headers["authorization"], body["response_format"])
-            return httpx.Response(200, json={"choices": [{"message": {"content": '{"sql": "SELECT 1"}'}}]})
         seen["gemini"] = (request.headers["x-goog-api-key"], body["generationConfig"]["responseMimeType"])
-        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": '{"sql": "SELECT 2"}'}]}}]})
+        return httpx.Response(200, json=GEMINI_OK)
 
     http = httpx.Client(transport=httpx.MockTransport(handler))
-    assert GroqClient("k1", http=http).complete_json("s", "u") == '{"sql": "SELECT 1"}'
     assert GeminiClient("k2", http=http).complete_json("s", "u") == '{"sql": "SELECT 2"}'
-    assert seen == {"groq": ("Bearer k1", {"type": "json_object"}), "gemini": ("k2", "application/json")}
+    assert seen == {"gemini": ("k2", "application/json")}
+
+
+def test_gemini_retries_429_with_backoff_then_succeeds():
+    replies = [httpx.Response(429, text="rate limited")] * 2 + [httpx.Response(200, json=GEMINI_OK)]
+    waits: list[float] = []
+    http = httpx.Client(transport=httpx.MockTransport(lambda r: replies.pop(0)))
+    assert GeminiClient("k", http=http, sleep=waits.append).complete_json("s", "u") == '{"sql": "SELECT 2"}'
+    assert waits == [1, 2]
 
 
 def test_llm_http_error_becomes_error_status():
-    http = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(429, text="rate limited")))
-    resp = AskEngine(FakeExecutor(), AS_OF, GroqClient("k", http=http)).ask(
+    calls, waits = [], []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(429, text="rate limited")
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    resp = AskEngine(FakeExecutor(), AS_OF, GeminiClient("k", http=http, sleep=waits.append)).ask(
         AskRequest(question="How many orders were placed last month?"))
     assert resp.status == "error" and "429" in resp.detail
+    assert waits == [1, 2, 4, 8] and len(calls) == 5  # gave up after 4 retries
 
 
 # --- API ---------------------------------------------------------------------------

@@ -74,7 +74,7 @@ result matches the gold result.
 
 > **Honest caveat.** These numbers use the offline generator, where both arms share the same rule-based SQL
 > planner. They isolate the effect of *asking vs. guessing*, not language understanding. The same harness runs
-> against an LLM with `python scripts/eval_ask.py --provider groq`.
+> against an LLM with `python scripts/eval_ask.py --provider gemini`.
 
 Full per-question report: [docs/eval-results.md](docs/eval-results.md).
 
@@ -113,7 +113,7 @@ and listed in the answer under *"How I read your question"*:
 | Generator | When | How |
 |---|---|---|
 | **Offline planner** (default) | Always available, no network, ₹0 | Intent + period parsing → SQL templates |
-| **LLM** (optional) | `ASK_LLM_PROVIDER=groq` or `gemini` | Schema + metric rules + the user's chosen definitions in the prompt; JSON output validated by **Pydantic**, one automatic repair retry |
+| **LLM** (optional) | `ASK_LLM_PROVIDER=gemini` | Schema + metric rules + the user's chosen definitions in the prompt; JSON output validated by **Pydantic**, one automatic repair retry, exponential backoff on 429 |
 
 
 ### 4. Safety
@@ -240,7 +240,7 @@ turns clarification off (the baseline), and `GET /api/health` is a database-free
 |---|---|---|
 | API | **FastAPI** + **Pydantic** | Typed request/response models; Pydantic also validates LLM JSON |
 | Database | **PostgreSQL** (Neon free tier) + **SQLAlchemy** / psycopg | Real SQL dialect; read-only transactions and timeouts |
-| SQL generation | Rule-based planner · **Groq / Gemini** free tier (optional) | Works offline at ₹0; LLM for open-ended questions |
+| SQL generation | Rule-based planner · **Gemini** free tier (optional) | Works offline at ₹0; LLM for open-ended questions |
 | Frontend | **React**, TypeScript, Tailwind CSS, Vite | Clarification tiles, results table, assumptions, SQL disclosure |
 | Hosting | **Vercel** (Services: static site + Python function) | One project, one domain, no server to manage |
 | Tests | **pytest** (unit tests + 1 Postgres integration) | Guard, periods, glossary, planner, engine, LLM clients (mocked), API |
@@ -259,7 +259,7 @@ ask-your-data/
 │   │       ├── glossary.py   ambiguous terms + governed defaults + detection
 │   │       ├── periods.py    "last month" → date range
 │   │       ├── planner.py    offline SQL generator
-│   │       ├── llm.py        Groq / Gemini clients, structured output + retry
+│   │       ├── llm.py        Gemini client, structured output + retry
 │   │       ├── engine.py     detect → clarify → generate → guard → execute
 │   │       ├── sql_guard.py  single read-only statement check
 │   │       ├── executor.py   read-only transaction, timeout, row cap
@@ -308,7 +308,7 @@ npm run dev                               # http://localhost:5173  (proxies /api
 ```bash
 pytest                                       # unit tests, no database needed
 python scripts/eval_ask.py                   # accuracy with vs without clarification
-python scripts/eval_ask.py --provider groq   # same, with an LLM (needs GROQ_API_KEY)
+python scripts/eval_ask.py --provider gemini # same, with an LLM (needs GEMINI_API_KEY)
 ```
 
 Set `ASK_TEST_DATABASE_URL` to also run the Postgres integration test (it reseeds that database).
@@ -347,7 +347,7 @@ FastAPI function in `backend/`, everything else to the Vite build in `frontend/`
 |---|---|
 | `DATABASE_URL` | Neon connection string (pooled) |
 | `ASK_AS_OF_DATE` | `2026-10-13` — the demo data's "today", so "last month" stays September 2026 |
-| `ASK_LLM_PROVIDER` | `offline` (or `groq` / `gemini` plus `GROQ_API_KEY` / `GEMINI_API_KEY`) |
+| `ASK_LLM_PROVIDER` | `offline` (or `gemini` plus `GEMINI_API_KEY`) |
 
 Seed the hosted database once with `DATABASE_URL=<neon url> python scripts/seed_ask_demo.py`.
 `/api/health` never touches the database, so an uptime monitor can poll it without keeping Neon awake.

@@ -1,12 +1,13 @@
-"""Optional LLM providers (free tiers) with Pydantic-validated JSON output.
+"""Gemini client with Pydantic-validated JSON output.
 
-Both use plain httpx (already a project dependency) instead of vendor SDKs.
+Uses plain httpx (already a project dependency) instead of the vendor SDK.
 Model names change often; override with ASK_LLM_MODEL.
 """
 
 import json
+import time
 from datetime import date
-from typing import Protocol, TypeVar
+from typing import Callable, Protocol, TypeVar
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -34,50 +35,34 @@ class LLMClient(Protocol):
     def complete_json(self, system: str, user: str) -> str: ...
 
 
-class GroqClient:
-    name = "groq"
-    URL = "https://api.groq.com/openai/v1/chat/completions"
-
-    def __init__(self, api_key: str, model: str | None = None, http: httpx.Client | None = None):
-        self.api_key, self.model = api_key, model or "llama-3.3-70b-versatile"
-        self.http = http or httpx.Client(timeout=60)
-
-    def complete_json(self, system: str, user: str) -> str:
-        r = self.http.post(self.URL, headers={"Authorization": f"Bearer {self.api_key}"}, json={
-            "model": self.model,
-            "temperature": 0,
-            "response_format": {"type": "json_object"},
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        })
-        if r.status_code != 200:
-            raise LLMError(f"Groq returned {r.status_code}: {r.text[:300]}")
-        return _pick(r, lambda b: b["choices"][0]["message"]["content"])
-
-
 class GeminiClient:
     name = "gemini"
+    RETRIES_ON_429 = 4  # waits 1, 2, 4, 8 s (15 s in total) before giving up
 
-    def __init__(self, api_key: str, model: str | None = None, http: httpx.Client | None = None):
+    def __init__(self, api_key: str, model: str | None = None, http: httpx.Client | None = None,
+                 sleep: Callable[[float], None] = time.sleep):
         self.api_key, self.model = api_key, model or "gemini-2.5-flash"
         self.http = http or httpx.Client(timeout=60)
+        self.sleep = sleep
 
     def complete_json(self, system: str, user: str) -> str:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
-        r = self.http.post(url, headers={"x-goog-api-key": self.api_key}, json={
+        body = {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": user}]}],
             "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
-        })
+        }
+        for attempt in range(self.RETRIES_ON_429 + 1):
+            r = self.http.post(url, headers={"x-goog-api-key": self.api_key}, json=body)
+            if r.status_code != 429 or attempt == self.RETRIES_ON_429:
+                break
+            self.sleep(2 ** attempt)  # rate limited: exponential backoff
         if r.status_code != 200:
             raise LLMError(f"Gemini returned {r.status_code}: {r.text[:300]}")
         return _pick(r, lambda b: b["candidates"][0]["content"]["parts"][0]["text"])
 
 
 def make_llm(s: AskSettings) -> LLMClient | None:
-    if s.ASK_LLM_PROVIDER == "groq":
-        if not s.GROQ_API_KEY:
-            raise LLMError("ASK_LLM_PROVIDER=groq but GROQ_API_KEY is not set.")
-        return GroqClient(s.GROQ_API_KEY, s.ASK_LLM_MODEL)
     if s.ASK_LLM_PROVIDER == "gemini":
         if not s.GEMINI_API_KEY:
             raise LLMError("ASK_LLM_PROVIDER=gemini but GEMINI_API_KEY is not set.")
