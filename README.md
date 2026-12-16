@@ -358,7 +358,7 @@ all created) and **churn rate** (canceled ÷ total, or canceled ÷ ever active).
 |---|---|---|
 | `POST` | `/api/ask` | Ask a question, optionally with clarification choices |
 | `GET` | `/api/glossary?dataset=shop\|gtm` | Terms the engine knows (approved terms only, for `gtm`) |
-| `GET` | `/api/health` | Liveness check that never touches the database |
+| `GET` | `/api/health` | Liveness check, plus which engine is active and whether a Gemini key is set (never the key itself). Never touches the database |
 
 **Request**
 

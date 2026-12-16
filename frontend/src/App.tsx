@@ -5,7 +5,7 @@ import Glossary from './pages/Glossary'
 import SampleData from './pages/SampleData'
 import type { Dataset } from './services/askApi'
 
-const REPO = 'https://github.com/Girisha1908/ask-your-data'
+const REPO = 'https://github.com/Girisha1908/Text-to-SQL-Engine'
 
 function initialDark(): boolean {
   const saved = localStorage.getItem('theme')

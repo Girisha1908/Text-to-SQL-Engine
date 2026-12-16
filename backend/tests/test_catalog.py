@@ -328,3 +328,24 @@ def test_pgvector_installed_in_wrong_schema_is_moved_back_and_search_works():
     finally:
         with db.begin() as conn:
             conn.exec_driver_sql("DROP SCHEMA IF EXISTS wrong_ext_home")
+
+
+@pytest.mark.parametrize("provider,key,shop,gtm", [
+    ("offline", "", "offline", False),
+    ("offline", "secret-key-123", "offline", True),
+    ("gemini", "secret-key-123", "gemini", True),
+    ("gemini", "", "offline", False),
+])
+def test_health_reports_engine_without_leaking_the_key(monkeypatch, provider, key, shop, gtm):
+    from app.ask.config import get_ask_settings
+    monkeypatch.setenv("ASK_LLM_PROVIDER", provider)
+    monkeypatch.setenv("GEMINI_API_KEY", key)
+    get_ask_settings.cache_clear()
+    try:
+        r = TestClient(app).get("/api/health")
+    finally:
+        get_ask_settings.cache_clear()
+    body = r.json()
+    assert r.status_code == 200 and body["status"] == "ok"
+    assert body["shop_generator"] == shop and body["gtm_ready"] is gtm and body["gemini_key_configured"] is gtm
+    assert "secret-key-123" not in r.text

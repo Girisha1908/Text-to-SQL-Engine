@@ -40,6 +40,26 @@ export interface AskResponse {
 
 export type Dataset = 'shop' | 'gtm'
 
+export interface Health {
+  status: string
+  gemini_key_configured: boolean
+  shop_generator: 'offline' | 'gemini'
+  gtm_ready: boolean
+}
+
+export function getHealth(): Promise<Health> {
+  return fetch(`${API_BASE}/health`).then((r) => json<Health>(r))
+}
+
+/** Plain-language name for the response's `generator` field. */
+export function generatorLabel(g: string | null): string {
+  if (!g) return 'unknown'
+  if (g === 'offline') return 'Offline planner (no AI)'
+  if (g.includes('catalog')) return 'Gemini + approved glossary'
+  if (g.startsWith('gemini')) return 'Gemini'
+  return g
+}
+
 export interface GlossaryTerm {
   name: string
   description: string
