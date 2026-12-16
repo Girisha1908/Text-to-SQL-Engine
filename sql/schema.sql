@@ -4,8 +4,17 @@
 -- ingested data in `public`.
 
 -- pgvector powers search by meaning over the business catalog (sql/catalog.sql).
--- On Neon, run this once as the database owner.
-CREATE EXTENSION IF NOT EXISTS vector;
+-- pgvector must live in `public` so the vector type and <=> operator resolve no matter what
+-- search_path a later statement sets. If an earlier run installed it elsewhere (e.g. into ask_demo
+-- because of search_path), move it back; pgvector is relocatable. Runs before any search_path change.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
+               WHERE e.extname = 'vector' AND n.nspname <> 'public') THEN
+        ALTER EXTENSION vector SET SCHEMA public;
+    END IF;
+END $$;
+CREATE EXTENSION IF NOT EXISTS vector SCHEMA public;
 
 DROP SCHEMA IF EXISTS ask_demo CASCADE;
 CREATE SCHEMA ask_demo;

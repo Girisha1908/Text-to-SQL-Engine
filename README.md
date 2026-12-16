@@ -496,9 +496,10 @@ commits reach production.
 
 **One-time database setup (Neon):**
 
+The shop seed installs pgvector into the `public` schema (and moves it there if an earlier run put it
+somewhere else), so no manual SQL is needed:
+
 ```bash
-# In the Neon SQL editor, once: install pgvector into the public schema
-#   CREATE EXTENSION IF NOT EXISTS vector SCHEMA public;
 DATABASE_URL=<neon url> python scripts/seed_ask_demo.py
 DATABASE_URL=<neon url> python scripts/seed_gtm_demo.py
 cd backend && DATABASE_URL=<neon url> python -m app.catalog.approve --schema gtm

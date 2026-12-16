@@ -271,3 +271,60 @@ def test_api_routes_gtm_questions_to_the_catalog_engine():
 def test_api_glossary_for_shop_needs_no_database():
     names = [t["name"] for t in TestClient(app).get("/api/glossary?dataset=shop").json()]
     assert "best_customer" in names
+
+
+# --- pgvector placement ------------------------------------------------------------------
+
+def _sql(name: str) -> str:
+    from pathlib import Path
+    return (Path(__file__).resolve().parents[2] / "sql" / name).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", ["schema.sql", "catalog.sql"])
+def test_pgvector_is_created_in_public_before_any_search_path_change(name):
+    # Regression: on Neon the extension landed in ask_demo because search_path pointed there,
+    # and approve then failed with 'type "vector" does not exist'.
+    sql = _sql(name)
+    create = sql.index("CREATE EXTENSION IF NOT EXISTS vector SCHEMA public;")
+    for later in ("SET search_path", "DROP SCHEMA", "CREATE TABLE"):
+        if later in sql:
+            assert create < sql.index(later), f"{later} runs before pgvector is created in {name}"
+
+
+def test_catalog_sql_references_vector_type_by_schema():
+    import re
+    from pathlib import Path
+
+    from app.catalog import search
+    for text_ in (_sql("catalog.sql"), Path(search.__file__).read_text(encoding="utf-8")):
+        assert not re.search(r"(?<!public\.)\bvector\s*\(\d", text_)   # column types
+        assert not re.search(r"AS\s+vector\b", text_)                   # casts
+        assert not re.search(r"embedding\s*<=>", text_)                 # operator must be OPERATOR(public.<=>)
+
+
+@pytest.mark.skipif(not __import__("os").getenv("ASK_TEST_DATABASE_URL"),
+                    reason="set ASK_TEST_DATABASE_URL to run against Postgres")
+def test_pgvector_installed_in_wrong_schema_is_moved_back_and_search_works():
+    import os
+
+    from sqlalchemy import create_engine, text
+
+    from app.catalog.search import nearest
+    url = os.environ["ASK_TEST_DATABASE_URL"]
+    db = create_engine(url)
+    store.ensure_tables(db)
+    with db.begin() as conn:  # reproduce the Neon state: extension sitting in another schema
+        conn.exec_driver_sql("CREATE SCHEMA IF NOT EXISTS wrong_ext_home")
+        conn.exec_driver_sql("ALTER EXTENSION vector SET SCHEMA wrong_ext_home")
+    try:
+        store.ensure_tables(db)
+        with db.connect() as conn:
+            home = conn.execute(text("SELECT n.nspname FROM pg_extension e JOIN pg_namespace n "
+                                     "ON n.oid = e.extnamespace WHERE e.extname = 'vector'")).scalar_one()
+        assert home == "public"
+        # Search must work even when public is not on the search_path.
+        narrow = create_engine(url, connect_args={"options": "-csearch_path=catalog"})
+        assert isinstance(nearest(narrow, "no_such_dataset", [0.0] * 767 + [1.0]), list)
+    finally:
+        with db.begin() as conn:
+            conn.exec_driver_sql("DROP SCHEMA IF EXISTS wrong_ext_home")

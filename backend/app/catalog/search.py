@@ -30,7 +30,7 @@ def embed_missing(engine: Engine, dataset: str, embedder: Embedder) -> int:
     entries = [_entry(r) for r in rows]
     vectors = embedder.embed([embedding_text(e) for e in entries], "RETRIEVAL_DOCUMENT")
     with engine.begin() as conn:
-        conn.execute(text("UPDATE catalog.business_terms SET embedding = CAST(:v AS vector) "
+        conn.execute(text("UPDATE catalog.business_terms SET embedding = CAST(:v AS public.vector) "
                           "WHERE dataset = :d AND name = :n"),
                      [{"v": _vec(v), "d": dataset, "n": e.name} for e, v in zip(entries, vectors, strict=True)])
     return len(entries)
@@ -41,7 +41,8 @@ def nearest(engine: Engine, dataset: str, query_vector: list[float], k: int = TO
     with engine.connect() as conn:
         rows = conn.execute(text(
             "SELECT name, synonyms, description, table_name, column_name, sql_expression, is_ambiguous, readings, "
-            "source, 1 - (embedding <=> CAST(:q AS vector)) AS similarity FROM catalog.business_terms "
-            "WHERE dataset = :d AND embedding IS NOT NULL ORDER BY embedding <=> CAST(:q AS vector) LIMIT :k"),
+            "source, 1 - (embedding OPERATOR(public.<=>) CAST(:q AS public.vector)) AS similarity "
+            "FROM catalog.business_terms WHERE dataset = :d AND embedding IS NOT NULL "
+            "ORDER BY embedding OPERATOR(public.<=>) CAST(:q AS public.vector) LIMIT :k"),
             {"q": _vec(query_vector), "d": dataset, "k": int(k)}).mappings().all()
     return [(_entry(r), round(float(r["similarity"]), 4)) for r in rows]
