@@ -38,15 +38,38 @@ export interface AskResponse {
   detail: string | null
 }
 
+export type Dataset = 'shop' | 'gtm'
+
+export interface GlossaryTerm {
+  name: string
+  description: string
+  synonyms: string[]
+  is_ambiguous: boolean
+  readings: ClarificationOption[]
+}
+
+async function json<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { detail?: unknown }
+    throw new ApiError(res.status, typeof body.detail === 'string' ? body.detail : undefined)
+  }
+  return (await res.json()) as T
+}
+
+export function getGlossary(dataset: Dataset): Promise<GlossaryTerm[]> {
+  return fetch(`${API_BASE}/glossary?dataset=${dataset}`).then((r) => json<GlossaryTerm[]>(r))
+}
+
 export function ask(
   question: string,
   mode: 'engine' | 'direct',
   clarifications: ResolvedTerm[] = [],
+  dataset: Dataset = 'shop',
 ): Promise<AskResponse> {
   return fetch(`${API_BASE}/ask`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ question, mode, clarifications }),
+    body: JSON.stringify({ question, mode, clarifications, dataset }),
   }).then(async (res) => {
     if (!res.ok) {
       const body = (await res.json().catch(() => ({}))) as { detail?: unknown }

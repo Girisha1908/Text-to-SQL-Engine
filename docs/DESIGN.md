@@ -89,3 +89,15 @@ No purple, no blue-violet gradients, no neon. Never pure black.
   C-MANY placed 14 orders, C-FREQ ordered on 10 different days (September 2026).
 - No AI clichés in copy ("Unleash", "Seamless", "Elevate", "Next-gen", "Magic").
 - No "Scroll to explore", bouncing arrows, or custom cursors.
+
+## 8. Liquid glass + dock (current)
+The app now sits on a soft animated gradient (`.aurora`) with translucent glass panels (`.glass`:
+backdrop blur, 1px light border, large radii, gentle shadow). Navigation is a floating macOS-style dock
+(Ask, Glossary, Sample data, theme toggle): icons lift on hover/focus, show a label tooltip, and mark the
+active view with a dot; arrow keys, Home and End move between items. Under 640px it becomes a labelled
+bottom tab bar.
+- **Themes:** colours are CSS variables (`--ink`, `--muted`, `--accent`, …) exposed as Tailwind tokens
+  (`text-ink`, `bg-accent`, …); `.dark` on `<html>` swaps them. Muted text is zinc-600 (light) / zinc-400
+  (dark) to keep at least 4.5:1 on glass.
+- **Fallbacks:** without `backdrop-filter` support, glass panels turn solid; `prefers-reduced-motion`
+  stops the gradient drift, the rise-in animation and the dock magnification.
