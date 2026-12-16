@@ -32,7 +32,7 @@ def embed_missing(engine: Engine, dataset: str, embedder: Embedder) -> int:
     with engine.begin() as conn:
         conn.execute(text("UPDATE catalog.business_terms SET embedding = CAST(:v AS vector) "
                           "WHERE dataset = :d AND name = :n"),
-                     [{"v": _vec(v), "d": dataset, "n": e.name} for e, v in zip(entries, vectors)])
+                     [{"v": _vec(v), "d": dataset, "n": e.name} for e, v in zip(entries, vectors, strict=True)])
     return len(entries)
 
 

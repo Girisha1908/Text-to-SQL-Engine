@@ -7,7 +7,6 @@ status: approved are synced into catalog.business_terms; the engine never sees a
 import json
 from pathlib import Path
 
-import yaml
 from sqlalchemy import Engine, text
 
 from app.catalog.models import CatalogEntry, DraftTerm
@@ -26,6 +25,8 @@ def yaml_path(schema: str) -> Path:
 
 def load(path: Path) -> tuple[dict, list[CatalogEntry]]:
     """(header fields, entries). A missing file is an empty catalog."""
+    import yaml  # dev/CLI dependency only; the deployed API never reads YAML
+
     if not path.exists():
         return {}, []
     doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -34,6 +35,8 @@ def load(path: Path) -> tuple[dict, list[CatalogEntry]]:
 
 
 def save(path: Path, header: dict, entries: list[CatalogEntry]) -> None:
+    import yaml
+
     path.parent.mkdir(parents=True, exist_ok=True)
     order = ["name", "status", "source", "synonyms", "description", "table", "column", "sql_expression",
              "is_ambiguous", "readings", "drafted_hash"]

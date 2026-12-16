@@ -65,7 +65,7 @@ def read_schema(engine: Engine, schema: str, sample_rows: int = SAMPLE_ROWS) -> 
                 q = f'SELECT * FROM "{schema}"."{check_ident(t.name)}" ORDER BY random() LIMIT {int(sample_rows)}'
                 res = conn.exec_driver_sql(q)
                 keys = list(res.keys())
-                t.sample = [{k: _val(v) for k, v in zip(keys, row)} for row in res.all()]
+                t.sample = [{k: _val(v) for k, v in zip(keys, row, strict=True)} for row in res.all()]
         finally:
             conn.rollback()
     return list(tables.values())

@@ -40,12 +40,12 @@ class Cassette:
 
     def embed(self, texts: list[str], task: str = "RETRIEVAL_DOCUMENT") -> list[list[float]]:
         keys = [_key(task, t) for t in texts]
-        missing = [(k, t) for k, t in zip(keys, texts) if k not in self.data["embed"]]
+        missing = [(k, t) for k, t in zip(keys, texts, strict=True) if k not in self.data["embed"]]
         if missing:
             if not self.recording:
                 raise LLMError("This text was not embedded in the recording; re-record the eval with --record.")
             vectors = self.inner.embed([t for _, t in missing], task)  # one batched call
-            for (k, _), v in zip(missing, vectors):
+            for (k, _), v in zip(missing, vectors, strict=True):
                 self.data["embed"][k] = [round(x, 6) for x in v]
         return [self.data["embed"][k] for k in keys]
 

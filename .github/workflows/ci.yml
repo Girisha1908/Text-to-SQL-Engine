@@ -1,0 +1,68 @@
+# Lint, tests and both evals (the GTM one replays recorded Gemini calls: no API key needed).
+# Deploys are done by Vercel's Git integration: previews for pull requests, production for main.
+# To deploy main only when this passes, mark the "backend" and "frontend" checks as required
+# in GitHub branch protection for main.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: askdata
+          POSTGRES_PASSWORD: askdata
+          POSTGRES_DB: askdata
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U askdata" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://askdata:askdata@localhost:5432/askdata
+      ASK_TEST_DATABASE_URL: postgresql+psycopg://askdata:askdata@localhost:5432/askdata
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check .
+      - name: Seed demo data
+        run: |
+          python scripts/seed_ask_demo.py
+          python scripts/seed_gtm_demo.py
+      - name: Tests (unit + Postgres integration)
+        run: pytest -q
+      - name: Eval, shop dataset (offline planner)
+        run: python scripts/eval_ask.py
+      - name: Eval, GTM dataset (replay mode)
+        run: python scripts/eval_gtm.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-results
+          path: docs/eval-results.md
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Type-check and build
+        run: npm run build

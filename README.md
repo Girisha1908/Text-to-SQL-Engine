@@ -78,7 +78,51 @@ result matches the gold result.
 
 Full per-question report: [docs/eval-results.md](docs/eval-results.md).
 
+## Self-serve on a new database in 3 commands
+
+The second demo dataset (`gtm`: a B2B SaaS company's accounts, contacts, deals, subscriptions and product
+events) has terse warehouse-style columns (`amt`, `stg`, `mrr_cents`) and **no hand-written glossary**.
+Three commands make it answerable in GTM and product language:
+
+```bash
+cd backend
+python -m app.catalog.draft --schema gtm           # 1. AI drafts the glossary -> catalog/gtm.draft.yaml
+python -m app.catalog.approve --schema gtm --all   # 2. approve (or set status: approved per entry), sync + embed
+curl -X POST localhost:8001/api/ask -H "Content-Type: application/json" \
+     -d '{"question": "What were total bookings last quarter?", "dataset": "gtm"}'   # 3. ask
+```
+
+1. **Draft:** reads `information_schema`, foreign keys and 20 sample rows per table (read-only) and asks
+   Gemini for business terms as Pydantic objects (name, synonyms, description, table, column,
+   `sql_expression`, `is_ambiguous` + readings), with one repair retry on invalid JSON. Re-running upserts
+   and never overwrites entries you approved, rejected or edited.
+2. **Approve:** only `status: approved` entries are loaded into `catalog.business_terms`. Each is embedded
+   (`gemini-embedding-001`, 768 dims, pgvector) from name + synonyms + description, in batches, and
+   re-embedded only when its content changes.
+3. **Ask:** each question retrieves the 8 approved terms closest in meaning and sends only those to Gemini.
+   If the question leans on an ambiguous term — by name, synonym or paraphrase — the app asks which reading
+   you mean, with options taken from the catalog. Otherwise it writes read-only SQL using the approved
+   formulas, or says the data can't answer.
+
+**Results on 20 GTM/product questions** (hand-written gold SQL; full report in
+[docs/eval-results.md](docs/eval-results.md)):
+
+| | Full glossary in prompt | pgvector top-8 |
+|---|---|---|
+| All questions | 16/20 | **17/20** |
+| Questions using words not in the glossary ("bookings", "logos", "run-rate", "geo", "AE", …) | 6/7 | 6/7 |
+| Ambiguous questions asked about, then answered correctly | 4/4 | 4/4 |
+| Clear questions wrongly asked about | 0/16 | 0/16 |
+| Avg. prompt size | ~1,880 tokens | **~1,080 tokens** |
+
+Drafting took 14.5 s for 25 terms. The misses are instructive: the draft has no "pipeline" metric, and its
+ARR formula counts canceled subscriptions. Both are exactly what the review step is for.
+
 ## How the clarification engine works
+
+The sections below describe the original shop dataset, which uses a hand-reviewed glossary and an offline
+planner.
+
 
 ### 1. A business glossary (the semantic layer)
 
@@ -195,6 +239,9 @@ Content-Type: application/json
 { "question": "Show me last month's best customer." }
 ```
 
+Add `"dataset": "gtm"` to ask the GTM dataset (needs `GEMINI_API_KEY`). `GET /api/glossary?dataset=gtm` lists the
+approved terms.
+
 ```json
 {
   "status": "needs_clarification",
@@ -239,11 +286,11 @@ turns clarification off (the baseline), and `GET /api/health` is a database-free
 | Layer | Choice | Why |
 |---|---|---|
 | API | **FastAPI** + **Pydantic** | Typed request/response models; Pydantic also validates LLM JSON |
-| Database | **PostgreSQL** (Neon free tier) + **SQLAlchemy** / psycopg | Real SQL dialect; read-only transactions and timeouts |
+| Database | **PostgreSQL** (Neon free tier) + **SQLAlchemy** / psycopg + **pgvector** | Real SQL dialect; read-only transactions and timeouts; catalog search by meaning |
 | SQL generation | Rule-based planner · **Gemini** free tier (optional) | Works offline at ₹0; LLM for open-ended questions |
-| Frontend | **React**, TypeScript, Tailwind CSS, Vite | Clarification tiles, results table, assumptions, SQL disclosure |
+| Frontend | **React**, TypeScript, Tailwind CSS, Vite | Liquid-glass UI with a dock: Ask, Glossary, Sample data, light/dark |
 | Hosting | **Vercel** (Services: static site + Python function) | One project, one domain, no server to manage |
-| Tests | **pytest** (unit tests + 1 Postgres integration) | Guard, periods, glossary, planner, engine, LLM clients (mocked), API |
+| Tests | **pytest** + ruff, GitHub Actions | Unit tests (mocked LLM), Postgres integration, both evals in CI (GTM in replay mode) |
 
 **Cost: ₹0** — free tiers only; no paid API is required.
 
@@ -255,25 +302,31 @@ ask-your-data/
 │   ├── app/
 │   │   ├── main.py           FastAPI app: /api/ask, /api/health
 │   │   ├── api/ask.py        request handler
+│   │   ├── catalog/          draft, approve, store (YAML + business_terms), search (pgvector), engine
 │   │   └── ask/
 │   │       ├── glossary.py   ambiguous terms + governed defaults + detection
 │   │       ├── periods.py    "last month" → date range
 │   │       ├── planner.py    offline SQL generator
-│   │       ├── llm.py        Gemini client, structured output + retry
+│   │       ├── llm.py        Gemini client: structured output, embeddings, backoff
+│   │       ├── replay.py     record/replay of Gemini calls for the eval
 │   │       ├── engine.py     detect → clarify → generate → guard → execute
 │   │       ├── sql_guard.py  single read-only statement check
 │   │       ├── executor.py   read-only transaction, timeout, row cap
 │   │       ├── schemas.py    Pydantic models (API + LLM outputs)
 │   │       └── config.py     settings from env
 │   ├── mcp_server.py         MCP server: ask_database, describe_schema, glossary resource
-│   ├── tests/                test_ask.py, test_mcp_server.py
+│   ├── tests/                test_ask.py, test_catalog.py, test_mcp_server.py
 │   └── requirements.txt
-├── frontend/                 React UI (src/pages/Ask.tsx)
+├── frontend/                 React UI (src/App.tsx, pages/, components/Dock.tsx)
+├── catalog/gtm.draft.yaml    AI-drafted glossary for the gtm schema (review here)
 ├── scripts/
-│   ├── seed_ask_demo.py      deterministic demo data
-│   └── eval_ask.py           with vs without clarification evaluation
-├── eval/cases.json           30 labelled questions + gold SQL
-├── sql/schema.sql            demo schema
+│   ├── seed_ask_demo.py      deterministic shop data
+│   ├── seed_gtm_demo.py      deterministic GTM/product data
+│   ├── eval_ask.py           shop: with vs without clarification
+│   └── eval_gtm.py           gtm: full glossary vs pgvector top-8
+├── eval/                     labelled questions + gold SQL; gtm_cassette.json (recorded Gemini calls)
+├── sql/                      schema.sql (shop + pgvector), gtm_schema.sql, catalog.sql
+├── .github/workflows/ci.yml  lint, tests, both evals, frontend build
 ├── docs/                     design system, eval results
 └── vercel.json               frontend + API services
 ```
@@ -285,13 +338,14 @@ Requires Python 3.12+, Node 20+ and Docker.
 ```bash
 git clone https://github.com/Girisha1908/ask-your-data.git
 cd ask-your-data
-docker compose up -d                      # Postgres on localhost:5433
+docker compose up -d                      # Postgres + pgvector on localhost:5433
 cp .env.example .env
 
 python -m venv .venv
 .venv\Scripts\activate                    # macOS/Linux: source .venv/bin/activate
 pip install -r requirements-dev.txt
-python scripts/seed_ask_demo.py           # load demo data
+python scripts/seed_ask_demo.py           # load shop demo data
+python scripts/seed_gtm_demo.py           # load GTM demo data
 uvicorn app.main:app --app-dir backend --port 8001
 ```
 
@@ -309,6 +363,8 @@ npm run dev                               # http://localhost:5173  (proxies /api
 pytest                                       # unit tests, no database needed
 python scripts/eval_ask.py                   # accuracy with vs without clarification
 python scripts/eval_ask.py --provider gemini # same, with an LLM (needs GEMINI_API_KEY)
+python scripts/eval_gtm.py                   # GTM eval, replayed: no API key needed
+python scripts/eval_gtm.py --record          # call Gemini and re-record (needs GEMINI_API_KEY)
 ```
 
 Set `ASK_TEST_DATABASE_URL` to also run the Postgres integration test (it reseeds that database).
@@ -348,15 +404,25 @@ FastAPI function in `backend/`, everything else to the Vite build in `frontend/`
 | `DATABASE_URL` | Neon connection string (pooled) |
 | `ASK_AS_OF_DATE` | `2026-10-13` — the demo data's "today", so "last month" stays September 2026 |
 | `ASK_LLM_PROVIDER` | `offline` (or `gemini` plus `GEMINI_API_KEY`) |
+| `GEMINI_API_KEY` | needed for the `gtm` dataset; without it shop questions still work offline |
 
-Seed the hosted database once with `DATABASE_URL=<neon url> python scripts/seed_ask_demo.py`.
+Seed the hosted database once with `DATABASE_URL=<neon url> python scripts/seed_ask_demo.py` (its first line
+enables pgvector), then `seed_gtm_demo.py` and `python -m app.catalog.approve --schema gtm` (from `backend/`)
+to load and embed the approved catalog.
+
+**CI/CD:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs ruff, the tests (with a pgvector
+Postgres service), both evals (GTM in replay mode) and the frontend build on every pull request and push to
+`main`. Vercel's Git integration builds a preview for each pull request and deploys `main`; mark the CI
+checks as required in branch protection so only green commits reach `main`. Secrets live in Vercel/GitHub
+settings, never in the repo.
 `/api/health` never touches the database, so an uptime monitor can poll it without keeping Neon awake.
 
 ## Limitations and next steps
 
 - The offline planner covers common question shapes (counts, revenue, AOV, rankings, breakdowns by month,
   category, state and payment method); other questions return `unsupported` unless an LLM is configured.
-- The glossary is hand-curated: seven terms today. A new business term needs a new entry.
+- The shop glossary is hand-curated (seven terms). The gtm glossary is AI-drafted and only as good as its
+  review: `approve --all` skips the review that would have caught the ARR and pipeline gaps above.
 - One clarification round per question; choices are not remembered across questions.
 - Demo data only, in a fixed five-table schema.
 - Next: publish LLM-mode results, remember a user's preferred definitions, and use a dedicated read-only

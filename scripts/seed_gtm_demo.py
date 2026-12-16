@@ -92,7 +92,8 @@ def build_dataset(seed: int = 7) -> dict[str, list[dict]]:
                                  "created_ts": _ts(rng, min(created + timedelta(days=rng.randint(0, 20)), last_day))})
 
         # --- product events and trial -> paid ---------------------------------------
-        def event(name: str, day: date, feat: str | None = None) -> None:
+        def event(name: str, day: date, feat: str | None = None, acct_id: str = acct_id,
+                  contacts: list[str] = contacts) -> None:
             nonlocal evt_id
             evt_id += 1
             data["evt"].append({"evt_id": evt_id, "acct_id": acct_id, "cntc_id": rng.choice(contacts),
