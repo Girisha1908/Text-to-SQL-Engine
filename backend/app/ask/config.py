@@ -21,6 +21,7 @@ class AskSettings(BaseSettings):
     ASK_LLM_PROVIDER: Literal["offline", "gemini"] = "offline"
     ASK_LLM_MODEL: Optional[str] = None
     GEMINI_API_KEY: Optional[str] = None
+    ASK_EMBED_MODEL: str = "gemini-embedding-001"  # 768-dim vectors for catalog search
 
     @property
     def database_url(self) -> str:

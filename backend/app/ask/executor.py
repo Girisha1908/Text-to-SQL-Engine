@@ -60,7 +60,11 @@ class PostgresExecutor:
 
 
 @lru_cache
-def get_executor() -> Executor:
+def get_db() -> Engine:
+    return create_engine(get_ask_settings().database_url, pool_pre_ping=True)
+
+
+@lru_cache
+def get_executor(schema: str | None = None) -> Executor:
     s = get_ask_settings()
-    engine = create_engine(s.database_url, pool_pre_ping=True)
-    return PostgresExecutor(engine, s.ASK_DB_SCHEMA, s.ASK_MAX_ROWS, s.ASK_STATEMENT_TIMEOUT_MS)
+    return PostgresExecutor(get_db(), schema or s.ASK_DB_SCHEMA, s.ASK_MAX_ROWS, s.ASK_STATEMENT_TIMEOUT_MS)

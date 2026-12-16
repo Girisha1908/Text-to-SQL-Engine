@@ -27,6 +27,7 @@ class ResolvedTerm(BaseModel):
 class AskRequest(BaseModel):
     question: str = Field(min_length=3, max_length=500)
     mode: Literal["engine", "direct"] = "engine"
+    dataset: Literal["shop", "gtm"] = "shop"  # shop: offline planner + glossary; gtm: approved catalog + Gemini
     clarifications: list[ResolvedTerm] = Field(default_factory=list, max_length=10)
 
 
@@ -51,4 +52,12 @@ class AskResponse(BaseModel):
 class LLMSql(BaseModel):
     sql: str = Field(min_length=1)
     explanation: str = ""
+    assumptions: list[str] = Field(default_factory=list)
+
+
+class CatalogPlan(BaseModel):
+    """Gemini's reply for a question on a catalog-backed dataset: clarify, refuse, or SQL."""
+    clarify: list[str] = Field(default_factory=list)  # names of ambiguous glossary terms left unsettled
+    unsupported: Optional[str] = None
+    sql: Optional[str] = None
     assumptions: list[str] = Field(default_factory=list)

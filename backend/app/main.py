@@ -10,7 +10,7 @@ app = FastAPI(
     version="1.0.0",
 )
 
-app.include_router(ask.router, prefix="/api/ask", tags=["ask"])
+app.include_router(ask.router, prefix="/api", tags=["ask"])
 
 
 @app.get("/api/health", tags=["system"])

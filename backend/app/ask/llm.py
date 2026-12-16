@@ -22,13 +22,6 @@ class LLMError(RuntimeError):
     pass
 
 
-def _pick(r: httpx.Response, path) -> str:
-    try:
-        return path(r.json())
-    except (KeyError, IndexError, TypeError, ValueError) as e:
-        raise LLMError(f"Unexpected LLM response shape: {r.text[:300]}") from e
-
-
 class LLMClient(Protocol):
     name: str
 
@@ -37,37 +30,68 @@ class LLMClient(Protocol):
 
 class GeminiClient:
     name = "gemini"
+    BASE = "https://generativelanguage.googleapis.com/v1beta/models"
     RETRIES_ON_429 = 4  # waits 1, 2, 4, 8 s (15 s in total) before giving up
+    RETRY_STATUS = (429, 500, 503)  # rate limited, or the free tier is briefly overloaded
+    EMBED_BATCH = 100  # the API's limit per batchEmbedContents call
+    EMBED_DIM = 768
 
     def __init__(self, api_key: str, model: str | None = None, http: httpx.Client | None = None,
-                 sleep: Callable[[float], None] = time.sleep):
+                 sleep: Callable[[float], None] = time.sleep, embed_model: str | None = None):
         self.api_key, self.model = api_key, model or "gemini-2.5-flash"
-        self.http = http or httpx.Client(timeout=60)
+        self.embed_model = embed_model or "gemini-embedding-001"
+        self.http = http or httpx.Client(timeout=180)
         self.sleep = sleep
 
+    def _post(self, url: str, body: dict) -> dict:
+        for attempt in range(self.RETRIES_ON_429 + 1):
+            r = self.http.post(url, headers={"x-goog-api-key": self.api_key}, json=body)
+            if r.status_code not in self.RETRY_STATUS or attempt == self.RETRIES_ON_429:
+                break
+            self.sleep(2 ** attempt)  # exponential backoff
+        if r.status_code != 200:
+            raise LLMError(f"Gemini returned {r.status_code}: {r.text[:300]}")
+        try:
+            return r.json()
+        except ValueError as e:
+            raise LLMError(f"Unexpected LLM response shape: {r.text[:300]}") from e
+
     def complete_json(self, system: str, user: str) -> str:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
-        body = {
+        body = self._post(f"{self.BASE}/{self.model}:generateContent", {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": user}]}],
             "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
-        }
-        for attempt in range(self.RETRIES_ON_429 + 1):
-            r = self.http.post(url, headers={"x-goog-api-key": self.api_key}, json=body)
-            if r.status_code != 429 or attempt == self.RETRIES_ON_429:
-                break
-            self.sleep(2 ** attempt)  # rate limited: exponential backoff
-        if r.status_code != 200:
-            raise LLMError(f"Gemini returned {r.status_code}: {r.text[:300]}")
-        return _pick(r, lambda b: b["candidates"][0]["content"]["parts"][0]["text"])
+        })
+        try:
+            return body["candidates"][0]["content"]["parts"][0]["text"]
+        except (KeyError, IndexError, TypeError) as e:
+            raise LLMError(f"Unexpected LLM response shape: {str(body)[:300]}") from e
+
+    def embed(self, texts: list[str], task: str = "RETRIEVAL_DOCUMENT") -> list[list[float]]:
+        """Embed texts in batches of EMBED_BATCH. task: RETRIEVAL_DOCUMENT or RETRIEVAL_QUERY."""
+        out: list[list[float]] = []
+        model = f"models/{self.embed_model}"
+        for k in range(0, len(texts), self.EMBED_BATCH):
+            batch = texts[k:k + self.EMBED_BATCH]
+            body = self._post(f"{self.BASE}/{self.embed_model}:batchEmbedContents", {"requests": [
+                {"model": model, "content": {"parts": [{"text": t}]}, "taskType": task,
+                 "outputDimensionality": self.EMBED_DIM} for t in batch]})
+            try:
+                out += [e["values"] for e in body["embeddings"]]
+            except (KeyError, TypeError) as e:
+                raise LLMError(f"Unexpected embedding response shape: {str(body)[:300]}") from e
+        return out
+
+
+def make_gemini(s: AskSettings) -> GeminiClient:
+    if not s.GEMINI_API_KEY:
+        raise LLMError("GEMINI_API_KEY is not set.")
+    return GeminiClient(s.GEMINI_API_KEY, s.ASK_LLM_MODEL, embed_model=s.ASK_EMBED_MODEL)
 
 
 def make_llm(s: AskSettings) -> LLMClient | None:
-    if s.ASK_LLM_PROVIDER == "gemini":
-        if not s.GEMINI_API_KEY:
-            raise LLMError("ASK_LLM_PROVIDER=gemini but GEMINI_API_KEY is not set.")
-        return GeminiClient(s.GEMINI_API_KEY, s.ASK_LLM_MODEL)
-    return None
+    """SQL generator for the shop dataset: None means the offline planner."""
+    return make_gemini(s) if s.ASK_LLM_PROVIDER == "gemini" else None
 
 
 def structured(client: LLMClient, system: str, user: str, model: type[T]) -> T:

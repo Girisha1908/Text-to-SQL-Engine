@@ -3,6 +3,10 @@
 -- and Olist-style payments. Lives in its own schema so it never collides with
 -- ingested data in `public`.
 
+-- pgvector powers search by meaning over the business catalog (sql/catalog.sql).
+-- On Neon, run this once as the database owner.
+CREATE EXTENSION IF NOT EXISTS vector;
+
 DROP SCHEMA IF EXISTS ask_demo CASCADE;
 CREATE SCHEMA ask_demo;
 SET search_path TO ask_demo;
